@@ -2,6 +2,9 @@
 
 Version numbers follow Semantic Versioning. The Android version code increases on each release.
 
+## Unreleased
+- Initialize the Android SDK explicitly on GitHub runners instead of assuming sdkmanager is on PATH.
+
 ## 0.1.1
 
 ### Fixed
