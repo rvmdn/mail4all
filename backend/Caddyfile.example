@@ -1,0 +1,4 @@
+mail.example.com {
+    # Do not enable request/access logging: callback URLs contain temporary OAuth codes.
+    reverse_proxy 127.0.0.1:8080
+}
