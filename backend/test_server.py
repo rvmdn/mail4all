@@ -1,4 +1,5 @@
 import json
+import io
 import threading
 import unittest
 import urllib.error
@@ -7,7 +8,7 @@ import urllib.request
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from server import Bridge, FlowError, FlowStore, challenge_for
+from server import Bridge, FlowError, FlowStore, challenge_for, google_token
 
 
 class FlowTests(unittest.TestCase):
@@ -98,6 +99,59 @@ class HttpTests(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as result:
             self.post("/auth/exchange", {"ticket": "invented", "verifier": "v" * 43})
         self.assertEqual(result.exception.code, 400)
+
+
+    def test_upstream_status_is_preserved_by_http_endpoint(self):
+        for status in (429, 502, 503):
+            with self.subTest(status=status), patch("server.google_token", side_effect=FlowError("retryable", status)):
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    self.post("/auth/refresh", {"refresh_token": "test-refresh"})
+                self.assertEqual(error.exception.code, status)
+
+
+class GoogleTokenTests(unittest.TestCase):
+    def setUp(self):
+        self.config = SimpleNamespace(client_id="test-client", client_secret="test-secret",
+                                      redirect_uri="https://mail.example.com/oauth/callback")
+
+    def token(self):
+        return google_token(self.config, {"grant_type": "refresh_token", "refresh_token": "test-refresh"})
+
+    def test_valid_response_only_returns_expected_fields(self):
+        with patch("server.urllib.request.urlopen", return_value=io.BytesIO(json.dumps({
+            "access_token": "test-access", "expires_in": 3600, "id_token": "must-not-return"
+        }).encode())):
+            self.assertEqual(self.token(), {"access_token": "test-access", "expires_in": 3600})
+
+    def test_temporary_upstream_error_does_not_require_relogin(self):
+        with patch("server.urllib.request.urlopen", side_effect=urllib.error.HTTPError(
+                "https://example.test", 503, "unavailable", {}, None)):
+            with self.assertRaises(FlowError) as error:
+                self.token()
+        self.assertEqual(error.exception.status, 503)
+
+    def test_invalid_client_is_service_configuration_error(self):
+        response = io.BytesIO(b'{"error":"invalid_client"}')
+        with patch("server.urllib.request.urlopen", side_effect=urllib.error.HTTPError(
+                "https://example.test", 400, "invalid", {}, response)):
+            with self.assertRaises(FlowError) as error:
+                self.token()
+        self.assertEqual(error.exception.status, 502)
+
+    def test_malformed_success_payloads_are_rejected(self):
+        for value in ([], {"access_token": ""}, {"access_token": "ok", "expires_in": "bad"},
+                      {"access_token": "ok", "expires_in": -1}, {"access_token": "ok", "refresh_token": []}):
+            with self.subTest(value=value), patch("server.urllib.request.urlopen", return_value=io.BytesIO(json.dumps(value).encode())):
+                with self.assertRaises(FlowError) as error:
+                    self.token()
+                self.assertEqual(error.exception.status, 502)
+
+    def test_network_failure_is_retryable(self):
+        with patch("server.urllib.request.urlopen", side_effect=urllib.error.URLError("offline")):
+            with self.assertRaises(FlowError) as error:
+                self.token()
+        self.assertEqual(error.exception.status, 503)
+
 
 
 if __name__ == "__main__":

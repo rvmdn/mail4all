@@ -1,4 +1,6 @@
 plugins { id 'com.android.application' }
+def appVersion = new Properties()
+rootProject.file('version.properties').withInputStream { appVersion.load(it) }
 android {
     namespace 'com.mail4all.app'
     compileSdk 35
@@ -6,8 +8,9 @@ android {
         applicationId 'com.mail4all.app'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
+        versionCode appVersion.getProperty('VERSION_CODE').toInteger()
+        versionName appVersion.getProperty('VERSION_NAME')
+        testInstrumentationRunner 'com.mail4all.app.SmokeRunner'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

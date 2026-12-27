@@ -1,0 +1,21 @@
+# Changelog
+
+Version numbers follow Semantic Versioning. The Android version code increases on each release.
+
+## 0.1.1
+
+### Fixed
+- Keep previously loaded messages for failed accounts when refreshing the same inbox/search.
+- Retry a failed first page instead of treating that account as fully loaded.
+- Distinguish temporary Google outages/rate limits and service configuration errors from expired login sessions.
+- Decode declared MIME charsets before rendering email text.
+- Restore visible spacing between inbox message cards.
+
+### Added
+- Central version.properties: VERSION_NAME=0.1.1, VERSION_CODE=2.
+- Eight Java unit tests, thirteen Python tests, and six Android instrumented regressions in total.
+- GitHub Actions build, unit test, lint, and backend test workflow.
+- Repeatable emulator test script and an assessment report.
+
+## 0.1.0
+- Initial Android client, encrypted account vault, browser OAuth bridge, inbox search/pagination, email reader, code copying, and clearly labeled demo.

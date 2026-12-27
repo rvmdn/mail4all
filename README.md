@@ -2,7 +2,7 @@
 
 Aplikasi Android untuk membaca banyak akun Gmail milik sendiri tanpa menambahkan akun ke AccountManager Android. Proyek mandiri, package `com.mail4all.app`, Android 8.0+.
 
-## Status versi 0.1.0
+## Status versi 0.1.1
 
 - Daftar akun dengan pencarian, pilihan satu akun atau kotak masuk gabungan.
 - Login resmi Google menggunakan browser eksternal, persetujuan pengguna per akun.
@@ -102,4 +102,15 @@ Backend, dari folder `backend`:
 python -m unittest -v test_server.py
 ```
 
-Verifikasi awal: APK debug berhasil dibuat, 4 unit test Java dan 7 unit/integration test Python lulus, lint Android tanpa error. Lint masih memberi peringatan string UI belum dipindahkan ke resource terjemahan serta SDK yang lebih baru tersedia. Tes HTTP backend memakai localhost dan token Google dimock; tidak mengirim kredensial ke Google. Login Gmail end-to-end dan pengujian pada HP fisik belum dilakukan karena kredensial OAuth/deployment belum tersedia.
+Verifikasi 0.1.1: APK debug dan APK instrumentasi berhasil dibuat; 8 unit test Java, 13 tes Python, dan 6 tes instrumentasi pada emulator Android API 34 lulus. Lint Android tanpa error; peringatan lokalisasi string dan versi SDK masih ada. Tes Google memakai respons mock, bukan login Gmail sungguhan. Login Gmail end-to-end dan pengujian HP fisik belum dilakukan.
+
+Untuk menjalankan tes perangkat pada emulator sekali pakai:
+
+    .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+    .\scripts\test-device.ps1 -Serial emulator-5554 -Adb "C:/src/android/sdk/platform-tools/adb.exe"
+
+Skrip memasang APK utama dan APK tes, lalu menjalankan runner instrumentasi melalui ADB. Runner menyimpan dan mengembalikan snapshot vault tetapi tetap gunakan emulator sekali pakai. Jalur ini tidak memerlukan dependensi UTP untuk task Gradle connectedDebugAndroidTest.
+
+Lihat [ASSESSMENT.md](ASSESSMENT.md) untuk temuan dan batas pengujian serta [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan. Sumber versi ada di version.properties; naikkan VERSION_NAME dan VERSION_CODE bersama, lalu buat annotated tag vX.Y.Z setelah pemeriksaan lulus.
+
+APK bertag tersedia di [GitHub Releases](https://github.com/rvmdn/mail4all/releases). Salinan lokal versi ini: dist/Mail4All-0.1.1-debug.apk; file APK tidak masuk Git.

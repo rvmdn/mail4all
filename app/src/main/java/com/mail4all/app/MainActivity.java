@@ -45,8 +45,8 @@ public final class MainActivity extends Activity {
     private ListView list;
     private MailAdapter adapter;
     private EditText search;
-    private String selected = "", query = "";
-    private boolean demo = false, busy = false;
+    private String selected = "", query = "", loadedSelection = null, loadedQuery = null;
+    private boolean demo = false;
     private volatile int generation = 0;
 
     @Override public void onCreate(Bundle state) {
@@ -141,7 +141,7 @@ public final class MainActivity extends Activity {
         refresh = button("Segarkan", false); refresh.setOnClickListener(v -> { if (demo) showDemo(); else load(false); }); sync.addView(refresh);
         root.addView(sync);
         FrameLayout content = new FrameLayout(this);
-        list = new ListView(this); list.setDividerHeight(dp(8)); list.setDivider(null); list.setSelector(android.R.color.transparent);
+        list = new ListView(this); list.setDivider(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)); list.setDividerHeight(dp(8)); list.setSelector(android.R.color.transparent);
         adapter = new MailAdapter(); list.setAdapter(adapter);
         list.setOnItemClickListener((parent, view, position, id) -> openMessage(messages.get(position)));
         content.addView(list, new FrameLayout.LayoutParams(-1, -1));
@@ -154,7 +154,7 @@ public final class MainActivity extends Activity {
         more = button("Muat email berikutnya", false); more.setVisibility(View.GONE); more.setOnClickListener(v -> load(true));
         root.addView(more, new LinearLayout.LayoutParams(-1, dp(46)));
         TextView demoLink = text("Coba tampilan demo", 13, PURPLE, true); demoLink.setGravity(Gravity.CENTER); demoLink.setPadding(0, dp(12), 0, dp(8));
-        demoLink.setOnClickListener(v -> { generation++; demo = true; busy = false; refresh.setEnabled(true); showDemo(); }); root.addView(demoLink);
+        demoLink.setOnClickListener(v -> { generation++; demo = true; refresh.setEnabled(true); showDemo(); }); root.addView(demoLink);
     }
 
     private void showEmpty() {
@@ -276,51 +276,53 @@ public final class MainActivity extends Activity {
     private void load(boolean append) {
         try {
             JSONArray all = vault.accounts(); demo = false; updateAccountLabel();
-            if (all.length() == 0) { generation++; busy = false; refresh.setEnabled(true); showEmpty(); return; }
+            if (all.length() == 0) { generation++; refresh.setEnabled(true); showEmpty(); return; }
             List<JSONObject> targets = new ArrayList<>();
             for (int i=0; i<all.length(); i++) {
                 JSONObject account = all.getJSONObject(i);
                 if (selected.isEmpty() || selected.equals(account.getString("email"))) targets.add(account);
             }
             int request = ++generation; String term = query;
+            boolean sameContext = Objects.equals(selected, loadedSelection) && Objects.equals(query, loadedQuery);
+            List<Mail> previous = sameContext ? new ArrayList<>(messages) : new ArrayList<>();
+            loadedSelection = selected; loadedQuery = query;
             Map<String,String> next = append ? new HashMap<>(pages) : new HashMap<>();
-            if (!append) { messages.clear(); pages.clear(); adapter.notifyDataSetChanged(); }
-            busy = true; refresh.setEnabled(false); more.setEnabled(false); status.setText("Mengambil email dari " + targets.size() + " akun…");
+            if (!append) { if (!sameContext) messages.clear(); pages.clear(); adapter.notifyDataSetChanged(); }
+            refresh.setEnabled(false); more.setEnabled(false); status.setText("Mengambil email dari " + targets.size() + " akun…");
             empty.setText("Mengambil email…");
             worker.execute(() -> {
-                List<Mail> result = new ArrayList<>(); List<String> errors = new ArrayList<>(); int complete = 0;
+                List<Mail> result = new ArrayList<>(); List<String> errors = new ArrayList<>(); Set<String> successful = new HashSet<>(); int complete = 0;
                 for (JSONObject account : targets) {
                     if (request != generation || Thread.currentThread().isInterrupted()) return;
                     String email = account.optString("email");
-                    if (append && next.getOrDefault(email, "").isEmpty()) continue;
+                    if (append && !InboxMerge.shouldLoad(next, email)) continue;
                     try {
                         Api.Page page = api.inbox(account, term, append ? next.get(email) : null);
-                        result.addAll(page.messages); next.put(email, page.next);
-                    } catch (Exception error) { errors.add(email + ": " + readable(error)); }
+                        result.addAll(page.messages); next.put(email, page.next); successful.add(email);
+                    } catch (Exception error) { errors.add(email + ": " + readable(error)); if (!next.containsKey(email)) next.put(email, null); }
                     int done = ++complete;
                     runOnUiThread(() -> { if (!isDestroyed() && request == generation) status.setText("Memuat " + done + "/" + targets.size() + " akun…"); });
                 }
                 runOnUiThread(() -> {
                     if (isDestroyed() || request != generation) return;
-                    busy = false; refresh.setEnabled(true); more.setEnabled(true);
-                    Set<String> seen = new HashSet<>();
-                    for (Mail mail : messages) seen.add(mail.account + ":" + mail.id);
-                    for (Mail mail : result) if (seen.add(mail.account + ":" + mail.id)) messages.add(mail);
-                    messages.sort((a,b) -> Long.compare(b.timestamp, a.timestamp));
+                    refresh.setEnabled(true); more.setEnabled(true);
+                    List<Mail> combined = InboxMerge.merge(append ? messages : previous, result, successful, append);
+                    messages.clear(); messages.addAll(combined);
                     pages.clear(); pages.putAll(next);
                     adapter.notifyDataSetChanged();
-                    boolean hasMore = next.values().stream().anyMatch(s -> !s.isEmpty());
+                    boolean hasMore = next.values().stream().anyMatch(s -> s == null || !s.isEmpty());
                     more.setVisibility(hasMore ? View.VISIBLE : View.GONE);
+                    more.setText(next.containsValue(null) ? "Coba lagi / muat berikutnya" : "Muat email berikutnya");
                     status.setText(messages.size() + " email dimuat" + (errors.isEmpty() ? "" : " • " + errors.size() + " akun gagal"));
                     empty.setText(errors.isEmpty() ? "Tidak ada email yang cocok.\nCoba kata pencarian lain atau segarkan." : "Email belum bisa dimuat.\nPeriksa koneksi atau login ulang akun.");
                     if (!errors.isEmpty()) new AlertDialog.Builder(this).setTitle("Beberapa akun belum tersinkron")
                         .setMessage(String.join("\n\n", errors)).setPositiveButton("Mengerti", null).show();
                 });
             });
-        } catch (Exception error) { busy = false; refresh.setEnabled(true); fail(error); }
+        } catch (Exception error) { refresh.setEnabled(true); fail(error); }
     }
     private void showDemo() {
-        messages.clear(); pages.clear(); more.setVisibility(View.GONE);
+        messages.clear(); pages.clear(); loadedSelection = null; loadedQuery = null; more.setVisibility(View.GONE);
         long now = System.currentTimeMillis();
         List<Mail> samples = Arrays.asList(
             new Mail("demo1", "pribadi@example.com", "Tim Keamanan", "Kode verifikasi akunmu", "Kode verifikasi kamu adalah 812405. Berlaku selama 10 menit.", "Kode verifikasi kamu adalah 812405.\n\nBerlaku selama 10 menit. Jangan bagikan kode ini kepada siapa pun.\n\nIni email contoh untuk demonstrasi Mail4All.", now, true),
@@ -372,6 +374,8 @@ public final class MainActivity extends Activity {
             int code = ((Api.HttpError)error).status;
             if (code==400 || code==401) return "Sesi tidak valid. Tambahkan kembali akun.";
             if (code==403) return "Akses Gmail belum diizinkan atau API belum diaktifkan.";
+            if (code==502) return "Layanan login belum siap atau memberi respons tidak valid. Periksa konfigurasi layanan.";
+            if (code==503 || code==504) return "Layanan sedang tidak tersedia. Coba lagi nanti; akun tidak perlu dihapus.";
             if (code==429) return "Batas permintaan tercapai. Tunggu lalu coba lagi.";
         }
         if (error instanceof java.io.IOException) return "Koneksi gagal. Periksa internet dan alamat layanan.";

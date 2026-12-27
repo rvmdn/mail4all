@@ -28,7 +28,9 @@ VERIFIER_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
 
 
 class FlowError(Exception):
-    pass
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
 
 
 def challenge_for(verifier):
@@ -109,14 +111,33 @@ def google_token(config, fields):
                                      headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            value = json.loads(response.read(65536))
+            raw = response.read(65537)
+            if len(raw) > 65536:
+                raise FlowError("Invalid Google response", 502)
+            value = json.loads(raw)
     except urllib.error.HTTPError as error:
         # Never send Google's response body, credentials, or codes to logs.
+        if error.code == 429:
+            raise FlowError("Google rate limit reached. Retry later.", 429) from error
+        if error.code >= 500:
+            raise FlowError("Google is temporarily unavailable. Retry later.", 503) from error
+        if error.code == 400:
+            try:
+                reason = json.loads(error.read(65536)).get("error")
+            except (ValueError, AttributeError):
+                reason = None
+            if reason in ("invalid_client", "unauthorized_client"):
+                raise FlowError("OAuth service configuration is invalid.", 502) from error
         raise FlowError("Google rejected authorization. Sign in again.") from error
     except (urllib.error.URLError, TimeoutError, ValueError) as error:
-        raise FlowError("Google is unavailable. Retry sign-in.") from error
-    if not isinstance(value.get("access_token"), str):
-        raise FlowError("Missing access token")
+        raise FlowError("Google is unavailable. Retry later.", 503) from error
+    if not isinstance(value, dict) or not isinstance(value.get("access_token"), str) or not value["access_token"]:
+        raise FlowError("Invalid Google token response", 502)
+    expires = value.get("expires_in", 3600)
+    if type(expires) is not int or not 1 <= expires <= 86400:
+        raise FlowError("Invalid Google token lifetime", 502)
+    if "refresh_token" in value and (not isinstance(value["refresh_token"], str) or not value["refresh_token"]):
+        raise FlowError("Invalid Google refresh token", 502)
     safe = {key: value[key] for key in ("access_token", "refresh_token", "expires_in", "token_type") if key in value}
     return safe
 
@@ -150,6 +171,10 @@ class Bridge(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "Mail4All"
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(20)
     def log_message(self, fmt, *args):
         pass  # Default logger includes OAuth codes and state in callback URLs.
 
@@ -196,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, page, "text/html; charset=utf-8")
             return self.send(404, {"error": "Not found"})
         except FlowError as error:
-            return self.send(400, {"error": str(error)})
+            return self.send(error.status, {"error": str(error)})
 
     def do_POST(self):
         if not self.server.allowed(self.client_address[0]):
@@ -225,7 +250,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             return self.send(400, {"error": "Invalid JSON"})
         except FlowError as error:
-            return self.send(400, {"error": str(error)})
+            return self.send(error.status, {"error": str(error)})
 
 
 def main():

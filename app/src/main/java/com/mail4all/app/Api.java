@@ -101,7 +101,13 @@ public final class Api {
         JSONObject body = payload.optJSONObject("body");
         if (mime.equals(html ? "text/html" : "text/plain") && body != null && body.has("data")) {
             try {
-                String value = new String(Base64.decode(body.optString("data"), Base64.URL_SAFE | Base64.NO_WRAP), StandardCharsets.UTF_8);
+                java.nio.charset.Charset charset = StandardCharsets.UTF_8;
+                java.util.regex.Matcher match = java.util.regex.Pattern.compile("charset\\s*=\\s*[\\\"']?([^;\\s\\\"']+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(header(payload, "Content-Type"));
+                if (match.find()) {
+                    try { charset = java.nio.charset.Charset.forName(match.group(1)); }
+                    catch (IllegalArgumentException ignored) { /* Fallback to UTF-8 for unknown charset. */ }
+                }
+                String value = new String(Base64.decode(body.optString("data"), Base64.URL_SAFE | Base64.NO_WRAP), charset);
                 return html ? Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString() : value;
             } catch (IllegalArgumentException ignored) { return ""; }
         }
@@ -119,7 +125,7 @@ public final class Api {
         }
         return "";
     }
-    private static Mail parse(JSONObject json, String email, boolean full) {
+    static Mail parse(JSONObject json, String email, boolean full) {
         JSONObject payload = json.optJSONObject("payload");
         if (payload == null) payload = new JSONObject();
         String body = full ? part(payload, false) : "";
