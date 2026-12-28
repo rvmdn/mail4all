@@ -146,6 +146,20 @@ class GoogleTokenTests(unittest.TestCase):
                     self.token()
                 self.assertEqual(error.exception.status, 502)
 
+    def test_http401_invalid_client_is_configuration_error(self):
+        response = io.BytesIO(b'{"error":"invalid_client"}')
+        with patch("server.urllib.request.urlopen", side_effect=urllib.error.HTTPError(
+                "https://example.test", 401, "invalid", {}, response)):
+            with self.assertRaises(FlowError) as error:
+                self.token()
+        self.assertEqual(error.exception.status, 502)
+
+    def test_malformed_upstream_json_is_bad_gateway(self):
+        with patch("server.urllib.request.urlopen", return_value=io.BytesIO(b"<html>bad gateway</html>")):
+            with self.assertRaises(FlowError) as error:
+                self.token()
+        self.assertEqual(error.exception.status, 502)
+
     def test_network_failure_is_retryable(self):
         with patch("server.urllib.request.urlopen", side_effect=urllib.error.URLError("offline")):
             with self.assertRaises(FlowError) as error:

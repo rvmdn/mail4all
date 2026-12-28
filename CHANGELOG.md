@@ -3,6 +3,7 @@
 Version numbers follow Semantic Versioning. The Android version code increases on each release.
 
 ## Unreleased
+- Fix OAuth HTTP 401 invalid_client classification and malformed upstream JSON handling; add two regression tests.
 - Initialize the Android SDK explicitly on GitHub runners instead of assuming sdkmanager is on PATH.
 
 ## 0.1.1

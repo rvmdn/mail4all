@@ -121,7 +121,7 @@ def google_token(config, fields):
             raise FlowError("Google rate limit reached. Retry later.", 429) from error
         if error.code >= 500:
             raise FlowError("Google is temporarily unavailable. Retry later.", 503) from error
-        if error.code == 400:
+        if error.code in (400, 401):
             try:
                 reason = json.loads(error.read(65536)).get("error")
             except (ValueError, AttributeError):
@@ -129,7 +129,9 @@ def google_token(config, fields):
             if reason in ("invalid_client", "unauthorized_client"):
                 raise FlowError("OAuth service configuration is invalid.", 502) from error
         raise FlowError("Google rejected authorization. Sign in again.") from error
-    except (urllib.error.URLError, TimeoutError, ValueError) as error:
+    except ValueError as error:
+        raise FlowError("Invalid Google JSON response", 502) from error
+    except (urllib.error.URLError, TimeoutError) as error:
         raise FlowError("Google is unavailable. Retry later.", 503) from error
     if not isinstance(value, dict) or not isinstance(value.get("access_token"), str) or not value["access_token"]:
         raise FlowError("Invalid Google token response", 502)
