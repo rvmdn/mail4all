@@ -1,11 +1,12 @@
-Mail4All 0.1.1 improves inbox refresh reliability and OAuth error handling.
+Mail4All 0.1.2 - development preview APK installer.
 
-- Existing messages stay visible when an account refresh fails.
-- Failed first pages can be retried using load-more.
-- Temporary Google failures no longer appear as expired sessions.
-- MIME charset decoding and message-card spacing are fixed.
-- Versioning, changelog, GitHub Actions, and regression tests are included.
+- Fix OAuth HTTP 401 invalid_client being reported as an expired session.
+- Correctly classify malformed Google JSON responses.
+- Fix Android SDK setup in CI.
+- Android versionCode 3; versionName 0.1.2.
 
-Validation: debug and instrumentation APK builds, Android lint, 8 Java unit tests, 13 Python tests, and 6 Android API 34 instrumented tests passed.
+Build, unit tests and lint passed. The preceding source commit also passed 15 Python tests and 6 emulator regressions.
 
-This is a development preview. The attached APK is debug-signed. Configure your Google Cloud OAuth client and HTTPS bridge before using real Gmail accounts. Real Gmail login and physical-device tests have not yet been performed. See README.md and ASSESSMENT.md.
+Install Mail4All-0.1.2-debug.apk on Android 8.0+. The APK is debug-signed with the same local key as the previous version.
+
+Real Gmail login requires your configured Google OAuth client and HTTPS bridge. Demo mode can be tried immediately.

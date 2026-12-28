@@ -2,7 +2,7 @@
 
 Aplikasi Android untuk membaca banyak akun Gmail milik sendiri tanpa menambahkan akun ke AccountManager Android. Proyek mandiri, package `com.mail4all.app`, Android 8.0+.
 
-## Status versi 0.1.1
+## Status versi 0.1.2
 
 - Daftar akun dengan pencarian, pilihan satu akun atau kotak masuk gabungan.
 - Login resmi Google menggunakan browser eksternal, persetujuan pengguna per akun.
@@ -113,4 +113,4 @@ Skrip memasang APK utama dan APK tes, lalu menjalankan runner instrumentasi mela
 
 Lihat [ASSESSMENT.md](ASSESSMENT.md) untuk temuan dan batas pengujian serta [CHANGELOG.md](CHANGELOG.md) untuk riwayat perubahan. Sumber versi ada di version.properties; naikkan VERSION_NAME dan VERSION_CODE bersama, lalu buat annotated tag vX.Y.Z setelah pemeriksaan lulus.
 
-APK bertag tersedia di [GitHub Releases](https://github.com/rvmdn/mail4all/releases). Salinan lokal versi ini: dist/Mail4All-0.1.1-debug.apk; file APK tidak masuk Git.
+APK bertag tersedia di [GitHub Releases](https://github.com/rvmdn/mail4all/releases). Salinan lokal versi ini: dist/Mail4All-0.1.2-debug.apk; file APK tidak masuk Git.
