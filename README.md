@@ -79,7 +79,7 @@ Rujukan resmi:
 1. Aplikasi membuat verifier dan challenge SHA-256 serta state acak, lalu menyimpan sesi login sementara dalam vault terenkripsi.
 2. Browser diarahkan ke layanan dan kemudian Google. Kata sandi hanya dimasukkan ke Google di browser.
 3. Layanan memvalidasi state callback Google dan membuat tiket sekali pakai dengan masa berlaku 10 menit.
-4. Aplikasi menerima tiket melalui deep link dan menukarnya bersama verifier melalui HTTPS. Tiket tanpa verifier tidak cukup untuk mendapatkan token.
+4. Aplikasi menerima tiket melalui deep link dan menukarnya bersama verifier melalui HTTPS. Tiket tanpa verifier tidak cukup untuk mendapatkan token. Penukaran yang berhasil tetap sekali pakai; bila Google memberi kegagalan sementara (HTTP 429, 502, atau 503), tiket yang sama dapat dicoba lagi sampai masa berlaku awalnya habis tanpa memperpanjang masa berlaku tersebut.
 5. Layanan menukar kode menggunakan Client Secret dan mengembalikan token ke aplikasi. **Token akses dan refresh melewati layanan ini** saat login/refresh. Layanan tidak menulisnya ke disk.
 6. Gmail dibaca langsung dari aplikasi ke Google. Layanan tidak menerima isi email atau kata sandi.
 7. Mengubah alamat layanan hanya berlaku untuk login berikutnya. Akun yang tersimpan memakai layanan asalnya untuk refresh.

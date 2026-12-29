@@ -36,6 +36,32 @@ class FlowTests(unittest.TestCase):
             self.flows.exchange(ticket, "x" * 43)
         self.assertEqual(self.flows.exchange(ticket, self.verifier), "code")
 
+    def test_claimed_ticket_cannot_exchange_concurrently_and_can_retry(self):
+        _, ticket = self.flows.complete(self.start(), "code")
+        self.assertEqual(self.flows.begin_exchange(ticket, self.verifier), "code")
+        with self.assertRaises(FlowError):
+            self.flows.begin_exchange(ticket, self.verifier)
+        self.flows.finish_exchange(ticket, retryable=True)
+        self.assertEqual(self.flows.begin_exchange(ticket, self.verifier), "code")
+        self.flows.finish_exchange(ticket)
+        with self.assertRaises(FlowError):
+            self.flows.begin_exchange(ticket, self.verifier)
+
+    def test_retryable_restore_keeps_original_expiry(self):
+        _, ticket = self.flows.complete(self.start(), "code")
+        self.flows.begin_exchange(ticket, self.verifier)
+        self.now = 601
+        self.flows.finish_exchange(ticket, retryable=True)
+        with self.assertRaises(FlowError):
+            self.flows.begin_exchange(ticket, self.verifier)
+
+    def test_non_retryable_finish_consumes_ticket(self):
+        _, ticket = self.flows.complete(self.start(), "code")
+        self.flows.begin_exchange(ticket, self.verifier)
+        self.flows.finish_exchange(ticket, retryable=False)
+        with self.assertRaises(FlowError):
+            self.flows.begin_exchange(ticket, self.verifier)
+
     def test_expired_state_and_ticket(self):
         state = self.start()
         self.now = 601
@@ -100,6 +126,37 @@ class HttpTests(unittest.TestCase):
             self.post("/auth/exchange", {"ticket": "invented", "verifier": "v" * 43})
         self.assertEqual(result.exception.code, 400)
 
+
+    def make_ticket(self):
+        verifier = "v" * 43
+        state = self.server.flows.start(challenge_for(verifier), "s" * 43)
+        _, ticket = self.server.flows.complete(state, "google-code")
+        return ticket, verifier
+
+    def test_exchange_retries_same_ticket_after_retryable_upstream_failure(self):
+        for status in (429, 502, 503):
+            with self.subTest(status=status):
+                ticket, verifier = self.make_ticket()
+                token = {"access_token": "test-access", "refresh_token": "test-refresh", "expires_in": 3600}
+                with patch("server.google_token", side_effect=[FlowError("retryable", status), token]) as exchange:
+                    with self.assertRaises(urllib.error.HTTPError) as error:
+                        self.post("/auth/exchange", {"ticket": ticket, "verifier": verifier})
+                    self.assertEqual(error.exception.code, status)
+                    with self.post("/auth/exchange", {"ticket": ticket, "verifier": verifier}) as response:
+                        self.assertEqual(json.load(response), token)
+                    self.assertEqual(exchange.call_count, 2)
+                with self.assertRaises(urllib.error.HTTPError) as replay:
+                    self.post("/auth/exchange", {"ticket": ticket, "verifier": verifier})
+                self.assertEqual(replay.exception.code, 400)
+
+    def test_exchange_does_not_restore_ticket_after_rejection(self):
+        ticket, verifier = self.make_ticket()
+        with patch("server.google_token", side_effect=FlowError("rejected", 400)) as exchange:
+            for _ in range(2):
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    self.post("/auth/exchange", {"ticket": ticket, "verifier": verifier})
+                self.assertEqual(error.exception.code, 400)
+            self.assertEqual(exchange.call_count, 1)
 
     def test_upstream_status_is_preserved_by_http_endpoint(self):
         for status in (429, 502, 503):

@@ -42,12 +42,13 @@ class FlowStore:
     def __init__(self, clock=time.monotonic):
         self.states = {}
         self.tickets = {}
+        self.claimed = {}
         self.lock = threading.Lock()
         self.clock = clock
 
     def _prune(self):
         now = self.clock()
-        for bucket in (self.states, self.tickets):
+        for bucket in (self.states, self.tickets, self.claimed):
             for key in list(bucket):
                 if bucket[key]["expires"] <= now:
                     del bucket[key]
@@ -57,7 +58,7 @@ class FlowStore:
             raise FlowError("Invalid login parameters")
         with self.lock:
             self._prune()
-            if len(self.states) + len(self.tickets) >= MAX_FLOWS:
+            if len(self.states) + len(self.tickets) + len(self.claimed) >= MAX_FLOWS:
                 raise FlowError("Login capacity reached; try later")
             state = secrets.token_urlsafe(32)
             self.states[state] = dict(challenge=challenge, app_state=app_state, expires=self.clock() + TTL)
@@ -78,7 +79,12 @@ class FlowStore:
             self.tickets[ticket] = flow
             return flow["app_state"], ticket
 
-    def exchange(self, ticket, verifier):
+    def begin_exchange(self, ticket, verifier):
+        """Claim a ticket for one in-flight exchange.
+
+        The caller must call finish_exchange(). A claimed ticket cannot be
+        claimed again concurrently, and a wrong verifier does not consume it.
+        """
         if not VERIFIER_PATTERN.fullmatch(verifier):
             raise FlowError("Invalid verifier")
         with self.lock:
@@ -89,7 +95,25 @@ class FlowStore:
             if not hmac.compare_digest(flow["challenge"], challenge_for(verifier)):
                 raise FlowError("Invalid verifier")
             del self.tickets[ticket]
+            self.claimed[ticket] = flow
             return flow["code"]
+
+    def finish_exchange(self, ticket, retryable=False):
+        """Consume a claimed ticket, or restore it after a retryable failure.
+
+        Restoring keeps the original expiry; it never extends the TTL.
+        """
+        with self.lock:
+            flow = self.claimed.pop(ticket, None)
+            if flow is None:
+                return
+            if retryable and flow["expires"] > self.clock() and ticket not in self.tickets:
+                self.tickets[ticket] = flow
+
+    def exchange(self, ticket, verifier):
+        code = self.begin_exchange(ticket, verifier)
+        self.finish_exchange(ticket)
+        return code
 
 
 class Config:
@@ -239,9 +263,19 @@ class Handler(BaseHTTPRequestHandler):
                 ticket, verifier = data.get("ticket"), data.get("verifier")
                 if not isinstance(ticket, str) or not isinstance(verifier, str):
                     raise FlowError("Missing login parameters")
-                code = self.server.flows.exchange(ticket, verifier)
-                token = google_token(self.server.config, dict(grant_type="authorization_code", code=code,
-                                                              redirect_uri=self.server.config.redirect_uri))
+                code = self.server.flows.begin_exchange(ticket, verifier)
+                try:
+                    token = google_token(self.server.config, dict(grant_type="authorization_code", code=code,
+                                                                  redirect_uri=self.server.config.redirect_uri))
+                except FlowError as error:
+                    # Temporary Google/configuration failures must not force a
+                    # fresh browser login while the ticket is still valid.
+                    self.server.flows.finish_exchange(ticket, retryable=error.status in (429, 502, 503))
+                    raise
+                except Exception:
+                    self.server.flows.finish_exchange(ticket, retryable=True)
+                    raise
+                self.server.flows.finish_exchange(ticket)
                 return self.send(200, token)
             if self.path == "/auth/refresh":
                 token = data.get("refresh_token")
